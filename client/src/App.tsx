@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
+import StudentDetail from "./StudentDetail";
 
 type Student = {
   id: number;
@@ -10,6 +11,7 @@ type Student = {
 
 export default function App() {
   const [students, setStudents] = useState<Student[]>([]);
+  const [selected, setSelected] = useState<Student | null>(null);
   const [name, setName] = useState("");
   const [level, setLevel] = useState("");
   const [error, setError] = useState("");
@@ -68,20 +70,37 @@ export default function App() {
         <button type="submit">Add student</button>
       </form>
 
-      {error && <p role="alert" className="error">{error}</p>}
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
 
       <h2>Students</h2>
       {students.length === 0 ? (
         <p>No students yet.</p>
       ) : (
-        <ul>
+        <ul className="plain">
           {students.map((s) => (
             <li key={s.id}>
-              {s.name}
-              {s.level ? ` (${s.level})` : ""}
+              <button
+                type="button"
+                className={selected?.id === s.id ? "link active" : "link"}
+                onClick={() => setSelected(s)}
+              >
+                {s.name}
+                {s.level ? ` (${s.level})` : ""}
+              </button>
             </li>
           ))}
         </ul>
+      )}
+
+      {selected && (
+        <>
+          <h2>{selected.name}</h2>
+          <StudentDetail key={selected.id} studentId={selected.id} />
+        </>
       )}
     </main>
   );

@@ -86,12 +86,14 @@ test("a second teacher cannot see the first teacher's students", async ({
   page,
 }) => {
   await registerViaUi(page, uniqueEmail());
+  await page.getByRole("button", { name: "Students", exact: true }).click();
   await page.getByPlaceholder("Student name").fill("Private Student X");
   await page.getByRole("button", { name: "Add student" }).click();
   await expect(page.getByText("Private Student X")).toBeVisible();
   await logOut(page);
 
   await registerViaUi(page, uniqueEmail());
+  await page.getByRole("button", { name: "Students", exact: true }).click();
   await expect(page.getByText("No students yet.")).toBeVisible();
   await expect(page.getByText("Private Student X")).toHaveCount(0);
 });

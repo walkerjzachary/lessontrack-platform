@@ -8,6 +8,7 @@ test.beforeEach(async ({ page }) => {
 
 async function addStudent(page: Page, name: string, level: string) {
   await page.goto("/");
+  await page.getByRole("button", { name: "Students", exact: true }).click();
   await page.getByPlaceholder("Student name").fill(name);
   await page.getByPlaceholder("Level (e.g. B2)").fill(level);
   await page.getByRole("button", { name: "Add student" }).click();
@@ -17,6 +18,7 @@ async function addStudent(page: Page, name: string, level: string) {
 }
 
 async function openStudent(page: Page, name: string, level: string) {
+  await page.getByRole("button", { name: "Students", exact: true }).click();
   await page.getByRole("button", { name: `${name} (${level})` }).click();
   await expect(page.getByRole("heading", { name })).toBeVisible();
 }

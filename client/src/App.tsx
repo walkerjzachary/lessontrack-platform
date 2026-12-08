@@ -1,14 +1,17 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
+import Calendar from "./Calendar";
 import Students from "./Students";
 
 type User = { id: number; email: string };
 type Mode = "login" | "register";
+type View = "calendar" | "students";
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [checking, setChecking] = useState(true);
   const [mode, setMode] = useState<Mode>("login");
+  const [view, setView] = useState<View>("calendar");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -50,6 +53,7 @@ export default function App() {
     setPassword("");
     setError("");
     setMode("login");
+    setView("calendar");
   }
 
   if (checking) {
@@ -110,12 +114,32 @@ export default function App() {
   return (
     <>
       <div className="topbar">
-        <span>{user.email}</span>
-        <button type="button" onClick={logout}>
-          Log out
-        </button>
+        <nav>
+          <button
+            type="button"
+            className={view === "calendar" ? "tab active" : "tab"}
+            aria-pressed={view === "calendar"}
+            onClick={() => setView("calendar")}
+          >
+            Calendar
+          </button>
+          <button
+            type="button"
+            className={view === "students" ? "tab active" : "tab"}
+            aria-pressed={view === "students"}
+            onClick={() => setView("students")}
+          >
+            Students
+          </button>
+        </nav>
+        <div className="topbar-right">
+          <span>{user.email}</span>
+          <button type="button" onClick={logout}>
+            Log out
+          </button>
+        </div>
       </div>
-      <Students />
+      {view === "calendar" ? <Calendar /> : <Students />}
     </>
   );
 }

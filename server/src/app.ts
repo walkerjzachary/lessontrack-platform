@@ -1,3 +1,4 @@
+import { registerGoalRoutes } from "./goals";
 import express from "express";
 import type Database from "better-sqlite3";
 
@@ -121,6 +122,8 @@ export function createApp(db: Database.Database) {
 
     res.json(db.prepare("SELECT * FROM lessons WHERE id = ?").get(lessonId));
   });
+
+  registerGoalRoutes(app, db);
 
   return app;
 }

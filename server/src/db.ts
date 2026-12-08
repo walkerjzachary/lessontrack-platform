@@ -19,6 +19,13 @@ export function createDb(filename = "lessontrack.db") {
       homework TEXT,
       attendance TEXT CHECK (attendance IN ('attended', 'absent', 'late', 'cancelled'))
     );
+    CREATE TABLE IF NOT EXISTS goals (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+      text TEXT NOT NULL,
+      target_date TEXT,
+      status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'achieved', 'dropped'))
+    );
   `);
   return db;
 }

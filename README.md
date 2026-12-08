@@ -4,66 +4,100 @@
 
 A lightweight lesson and student management app for independent teachers. Track students, set goals, plan lessons, record what happened in class, and keep attendance in one place.
 
-> **Status:** in development. This README describes the plan; features are checked off as they're built.
+<!-- Add a screenshot or short screen recording here, e.g.:
+![LessonTrack screenshot](docs/screenshot.png)
+-->
 
 ## Why this exists
 
-I teach English remotely for several schools and platforms. Each one tracks things differently, and none of them give me a single view of a student's goals, lesson history and attendance. LessonTrack is the tool I want for that.
+I teach English remotely for several schools and platforms. Each one tracks things differently, and none of them give me a single view of a student's goals, lesson history and attendance. LessonTrack is the tool I want for that. It was also a way to practice building a full-stack app with a serious automated test suite.
 
 ## Features
 
-**Version 1**
-- [ ] Students: name, level, notes on goals
-- [ ] Goals: per-student goals with a target date and status (active, achieved, dropped)
-- [ ] Lessons: date, planned topic, summary of what happened, homework
-- [ ] Attendance: attended, absent, late or cancelled
-- [ ] Student page: lesson and goal history in one view
-- [ ] Login, so each teacher only sees their own students
+- [x] Accounts and login, so each teacher only sees their own students
+- [x] Students with a level and notes
+- [x] Goals per student, with an optional target date and a status (active, achieved, dropped)
+- [x] Lessons with a date, planned topic, summary of what happened and homework
+- [x] Attendance for each lesson: attended, absent, late or cancelled
+- [x] Student page showing goals and lesson history in one view
 
-**Later**
+**Planned**
 - [ ] Monthly attendance and lesson counts, exportable to CSV
 - [ ] Reusable lesson templates
 - [ ] Filters (for example, all cancelled lessons this month)
 
 ## Tech stack
 
-- **Frontend:** React, TypeScript
+- **Frontend:** React, TypeScript, Vite
 - **Backend:** Node.js, Express, TypeScript
-- **Database:** SQLite
-- **Testing:** Playwright (end-to-end), API tests for every endpoint
-- **CI:** GitHub Actions, running the full test suite on every push
+- **Database:** SQLite (better-sqlite3)
+- **Testing:** Vitest and Supertest for the API, Playwright for end-to-end browser tests
+- **CI:** GitHub Actions
 
-## Data model
+## Testing
 
-| Table | Columns |
-|-------|---------|
-| `users` | id, email, password_hash |
-| `students` | id, user_id, name, level, notes |
-| `goals` | id, student_id, text, target_date, status |
-| `lessons` | id, student_id, date, planned_topic, summary, homework, attendance |
+- **33 API tests** cover every endpoint, including invalid input, missing records, expired sessions, and a teacher trying to read or change another teacher's data
+- **14 Playwright tests** cover the main user flows: registering, logging in and out, adding students and goals, recording attendance, and error messages. Each test creates its own account and runs against a fresh in-memory database
+- GitHub Actions runs both suites on every push
 
-## Testing approach
+## Security notes
 
-- API tests cover each endpoint, including bad input and unauthorized access
-- Playwright tests cover the main flows: log in, add a student, record a lesson, mark attendance
-- Every push runs the whole suite in GitHub Actions
+- Passwords are hashed with scrypt and a per-user salt, never stored in plain text
+- Sessions use a random token in an httpOnly cookie, and only a hash of the token is stored in the database
+- Every student, lesson and goal belongs to one teacher; requests for someone else's records return 404
+- This is a portfolio project that has not been deployed. Before hosting it, you would also add HTTPS (the session cookie is already marked Secure when `NODE_ENV=production`), rate limiting on login, and CSRF protection
 
 ## Getting started
 
-_Coming soon, once there's something to run._
+**Prerequisites:** Node.js 20 or newer.
+
+```bash
+git clone https://github.com/walkerjzachary/lessontrack-platform.git
+cd lessontrack-platform
+```
+
+Start the API (runs on port 3001):
+
+```bash
+cd server
+npm install
+npm run dev
+```
+
+In a second terminal, start the frontend (runs on port 5173):
+
+```bash
+cd client
+npm install
+npm run dev
+```
+
+Open http://localhost:5173 and create an account. The database is a local file, `server/lessontrack.db`, created on first run.
+
+### Running the tests
+
+```bash
+# API tests
+cd server
+npm test
+
+# End-to-end tests (stop any dev servers first; Playwright starts its own)
+cd client
+npx playwright install chromium
+npm run e2e
+```
 
 ## Data and privacy
 
-All student data in this repository is fictional sample data. No real student information is stored here.
+All sample data in this repository is fictional. Don't commit a real database file; `*.db` is in `.gitignore`.
 
-## Roadmap
+## Project structure
 
-1. Backend for students and lessons, with API tests
-2. Basic frontend to add and view students and lessons
-3. Goals and attendance
-4. Login
-5. Playwright tests and CI pipeline
-6. Screenshots and full setup instructions
+```
+server/   Express API, SQLite database, API tests
+client/   React frontend and Playwright end-to-end tests
+.github/  GitHub Actions workflow
+```
 
 ## Author
 

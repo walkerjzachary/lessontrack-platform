@@ -1,5 +1,7 @@
 # LessonTrack
 
+![CI](https://github.com/walkerjzachary/lessontrack-platform/actions/workflows/ci.yml/badge.svg)
+
 A lightweight lesson and student management app for independent teachers. Track students, set goals, plan lessons, record what happened in class, and keep attendance in one place.
 
 > **Status:** in development. This README describes the plan; features are checked off as they're built.

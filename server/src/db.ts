@@ -25,11 +25,17 @@ export function createDb(filename = "lessontrack.db") {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
       date TEXT NOT NULL,
+      start_time TEXT NOT NULL DEFAULT '09:00',
+      duration_minutes INTEGER NOT NULL DEFAULT 60
+        CHECK (duration_minutes BETWEEN 15 AND 480),
+      series_id INTEGER,
       planned_topic TEXT,
       summary TEXT,
       homework TEXT,
       attendance TEXT CHECK (attendance IN ('attended', 'absent', 'late', 'cancelled'))
     );
+    CREATE INDEX IF NOT EXISTS idx_lessons_date ON lessons(date);
+    CREATE INDEX IF NOT EXISTS idx_lessons_series ON lessons(series_id);
     CREATE TABLE IF NOT EXISTS goals (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,

@@ -1,4 +1,9 @@
 import { test, expect } from "@playwright/test";
+import { signUpViaApi } from "./helpers";
+
+test.beforeEach(async ({ page }) => {
+  await signUpViaApi(page);
+});
 
 test("adds a student and shows them in the list", async ({ page }) => {
   await page.goto("/");

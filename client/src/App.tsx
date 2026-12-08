@@ -1,107 +1,121 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import StudentDetail from "./StudentDetail";
+import Students from "./Students";
 
-type Student = {
-  id: number;
-  name: string;
-  level: string | null;
-  notes: string | null;
-};
+type User = { id: number; email: string };
+type Mode = "login" | "register";
 
 export default function App() {
-  const [students, setStudents] = useState<Student[]>([]);
-  const [selected, setSelected] = useState<Student | null>(null);
-  const [name, setName] = useState("");
-  const [level, setLevel] = useState("");
+  const [user, setUser] = useState<User | null>(null);
+  const [checking, setChecking] = useState(true);
+  const [mode, setMode] = useState<Mode>("login");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [error, setError] = useState("");
 
-  async function load() {
-    try {
-      const res = await fetch("/api/students");
-      if (!res.ok) throw new Error("bad response");
-      setStudents(await res.json());
-      setError("");
-    } catch {
-      setError("Could not load students. Is the server running?");
-    }
-  }
-
   useEffect(() => {
-    load();
+    fetch("/api/auth/me")
+      .then(async (res) => {
+        if (res.ok) setUser(await res.json());
+      })
+      .catch(() => {})
+      .finally(() => setChecking(false));
   }, []);
 
-  async function addStudent(e: FormEvent) {
+  async function submit(e: FormEvent) {
     e.preventDefault();
     try {
-      const res = await fetch("/api/students", {
+      const res = await fetch(`/api/auth/${mode}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, level: level || undefined }),
+        body: JSON.stringify({ email, password }),
       });
+      const body = await res.json().catch(() => ({}));
       if (!res.ok) {
-        const body = await res.json();
-        setError(body.error ?? "Could not add student");
+        setError(body.error ?? "Something went wrong");
         return;
       }
-      setName("");
-      setLevel("");
-      await load();
+      setUser(body);
+      setPassword("");
+      setError("");
     } catch {
       setError("Could not reach the server.");
     }
   }
 
-  return (
-    <main>
-      <h1>LessonTrack</h1>
+  async function logout() {
+    await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+    setUser(null);
+    setEmail("");
+    setPassword("");
+    setError("");
+    setMode("login");
+  }
 
-      <form onSubmit={addStudent}>
-        <input
-          placeholder="Student name"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
-        <input
-          placeholder="Level (e.g. B2)"
-          value={level}
-          onChange={(e) => setLevel(e.target.value)}
-        />
-        <button type="submit">Add student</button>
-      </form>
+  if (checking) {
+    return (
+      <main>
+        <p>Loading...</p>
+      </main>
+    );
+  }
 
-      {error && (
-        <p role="alert" className="error">
-          {error}
+  if (!user) {
+    return (
+      <main>
+        <h1>LessonTrack</h1>
+        <h2>{mode === "login" ? "Log in" : "Create account"}</h2>
+        <form onSubmit={submit} className="stack">
+          <input
+            type="email"
+            aria-label="Email"
+            autoComplete="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
+          <input
+            type="password"
+            aria-label="Password"
+            autoComplete={mode === "login" ? "current-password" : "new-password"}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+          <button type="submit">
+            {mode === "login" ? "Log in" : "Create account"}
+          </button>
+        </form>
+        {error && (
+          <p role="alert" className="error">
+            {error}
+          </p>
+        )}
+        <p>
+          <button
+            type="button"
+            className="link"
+            onClick={() => {
+              setMode(mode === "login" ? "register" : "login");
+              setError("");
+            }}
+          >
+            {mode === "login"
+              ? "Create an account instead"
+              : "I already have an account"}
+          </button>
         </p>
-      )}
+      </main>
+    );
+  }
 
-      <h2>Students</h2>
-      {students.length === 0 ? (
-        <p>No students yet.</p>
-      ) : (
-        <ul className="plain">
-          {students.map((s) => (
-            <li key={s.id}>
-              <button
-                type="button"
-                className={selected?.id === s.id ? "link active" : "link"}
-                onClick={() => setSelected(s)}
-              >
-                {s.name}
-                {s.level ? ` (${s.level})` : ""}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {selected && (
-        <>
-          <h2>{selected.name}</h2>
-          <StudentDetail key={selected.id} studentId={selected.id} />
-        </>
-      )}
-    </main>
+  return (
+    <>
+      <div className="topbar">
+        <span>{user.email}</span>
+        <button type="button" onClick={logout}>
+          Log out
+        </button>
+      </div>
+      <Students />
+    </>
   );
 }

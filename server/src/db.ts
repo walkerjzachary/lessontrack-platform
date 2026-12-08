@@ -16,6 +16,7 @@ export function createDb(filename = "lessontrack.db") {
     );
     CREATE TABLE IF NOT EXISTS students (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       name TEXT NOT NULL,
       level TEXT,
       notes TEXT

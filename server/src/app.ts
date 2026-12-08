@@ -1,7 +1,7 @@
-import { registerAuthRoutes } from "./auth";
-import { registerGoalRoutes } from "./goals";
 import express from "express";
 import type Database from "better-sqlite3";
+import { registerAuthRoutes, requireAuth } from "./auth";
+import { registerGoalRoutes } from "./goals";
 
 const ATTENDANCE = ["attended", "absent", "late", "cancelled"];
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -19,11 +19,17 @@ export function createApp(db: Database.Database) {
   const app = express();
   app.use(express.json());
 
-  const studentExists = (id: number) =>
-    db.prepare("SELECT 1 FROM students WHERE id = ?").get(id) !== undefined;
+  registerAuthRoutes(app, db);
+  app.use(["/students", "/lessons", "/goals"], requireAuth(db));
+
+  const studentOwned = (studentId: number, userId: number) =>
+    db
+      .prepare("SELECT 1 FROM students WHERE id = ? AND user_id = ?")
+      .get(studentId, userId) !== undefined;
 
   // ---------- Students ----------
   app.post("/students", (req, res) => {
+    const userId = res.locals.user.id as number;
     const { name, level, notes } = req.body ?? {};
     if (typeof name !== "string" || name.trim() === "") {
       return res.status(400).json({ error: "name is required" });
@@ -32,22 +38,28 @@ export function createApp(db: Database.Database) {
       return res.status(400).json({ error: "level and notes must be text" });
     }
     const result = db
-      .prepare("INSERT INTO students (name, level, notes) VALUES (?, ?, ?)")
-      .run(name.trim(), level ?? null, notes ?? null);
+      .prepare("INSERT INTO students (user_id, name, level, notes) VALUES (?, ?, ?, ?)")
+      .run(userId, name.trim(), level ?? null, notes ?? null);
     const student = db
-      .prepare("SELECT * FROM students WHERE id = ?")
+      .prepare("SELECT id, name, level, notes FROM students WHERE id = ?")
       .get(result.lastInsertRowid);
     res.status(201).json(student);
   });
 
   app.get("/students", (_req, res) => {
-    res.json(db.prepare("SELECT * FROM students ORDER BY name").all());
+    const userId = res.locals.user.id as number;
+    res.json(
+      db
+        .prepare("SELECT id, name, level, notes FROM students WHERE user_id = ? ORDER BY name")
+        .all(userId)
+    );
   });
 
   // ---------- Lessons ----------
   app.post("/students/:id/lessons", (req, res) => {
+    const userId = res.locals.user.id as number;
     const studentId = Number(req.params.id);
-    if (!studentExists(studentId)) {
+    if (!studentOwned(studentId, userId)) {
       return res.status(404).json({ error: "student not found" });
     }
     const { date, planned_topic, attendance } = req.body ?? {};
@@ -72,8 +84,9 @@ export function createApp(db: Database.Database) {
   });
 
   app.get("/students/:id/lessons", (req, res) => {
+    const userId = res.locals.user.id as number;
     const studentId = Number(req.params.id);
-    if (!studentExists(studentId)) {
+    if (!studentOwned(studentId, userId)) {
       return res.status(404).json({ error: "student not found" });
     }
     res.json(
@@ -84,8 +97,15 @@ export function createApp(db: Database.Database) {
   });
 
   app.patch("/lessons/:id", (req, res) => {
+    const userId = res.locals.user.id as number;
     const lessonId = Number(req.params.id);
-    const lesson = db.prepare("SELECT id FROM lessons WHERE id = ?").get(lessonId);
+    const lesson = db
+      .prepare(
+        `SELECT l.id FROM lessons l
+         JOIN students s ON s.id = l.student_id
+         WHERE l.id = ? AND s.user_id = ?`
+      )
+      .get(lessonId, userId);
     if (!lesson) {
       return res.status(404).json({ error: "lesson not found" });
     }
@@ -124,7 +144,6 @@ export function createApp(db: Database.Database) {
     res.json(db.prepare("SELECT * FROM lessons WHERE id = ?").get(lessonId));
   });
 
-  registerAuthRoutes(app, db);
   registerGoalRoutes(app, db);
 
   return app;

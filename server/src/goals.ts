@@ -11,12 +11,15 @@ function isValidDate(v: unknown): v is string {
 }
 
 export function registerGoalRoutes(app: Express, db: Database.Database) {
-  const studentExists = (id: number) =>
-    db.prepare("SELECT 1 FROM students WHERE id = ?").get(id) !== undefined;
+  const studentOwned = (studentId: number, userId: number) =>
+    db
+      .prepare("SELECT 1 FROM students WHERE id = ? AND user_id = ?")
+      .get(studentId, userId) !== undefined;
 
   app.post("/students/:id/goals", (req, res) => {
+    const userId = res.locals.user.id as number;
     const studentId = Number(req.params.id);
-    if (!studentExists(studentId)) {
+    if (!studentOwned(studentId, userId)) {
       return res.status(404).json({ error: "student not found" });
     }
     const { text, target_date, status } = req.body ?? {};
@@ -38,8 +41,9 @@ export function registerGoalRoutes(app: Express, db: Database.Database) {
   });
 
   app.get("/students/:id/goals", (req, res) => {
+    const userId = res.locals.user.id as number;
     const studentId = Number(req.params.id);
-    if (!studentExists(studentId)) {
+    if (!studentOwned(studentId, userId)) {
       return res.status(404).json({ error: "student not found" });
     }
     res.json(
@@ -48,8 +52,16 @@ export function registerGoalRoutes(app: Express, db: Database.Database) {
   });
 
   app.patch("/goals/:id", (req, res) => {
+    const userId = res.locals.user.id as number;
     const goalId = Number(req.params.id);
-    if (!db.prepare("SELECT 1 FROM goals WHERE id = ?").get(goalId)) {
+    const goal = db
+      .prepare(
+        `SELECT g.id FROM goals g
+         JOIN students s ON s.id = g.student_id
+         WHERE g.id = ? AND s.user_id = ?`
+      )
+      .get(goalId, userId);
+    if (!goal) {
       return res.status(404).json({ error: "goal not found" });
     }
     const body = req.body ?? {};

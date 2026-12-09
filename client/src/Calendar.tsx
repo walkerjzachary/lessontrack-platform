@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
+import type { MouseEvent } from "react";
 import StudentDetail from "./StudentDetail";
+import ScheduleDialog from "./ScheduleDialog";
+import LessonOptions from "./LessonOptions";
+import { addDays, formatMinutes, mondayOf, todayLocal, toMinutes } from "./dates";
 
 type Attendance = "attended" | "absent" | "late" | "cancelled";
 
@@ -10,6 +14,7 @@ type CalendarLesson = {
   date: string;
   start_time: string;
   duration_minutes: number;
+  series_id: number | null;
   planned_topic: string | null;
   attendance: Attendance | null;
 };
@@ -17,34 +22,6 @@ type CalendarLesson = {
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const PX_PER_MINUTE = 1;
 const MINUTES_PER_DAY = 24 * 60;
-
-const pad = (n: number) => String(n).padStart(2, "0");
-
-function todayLocal(): string {
-  const n = new Date();
-  return `${n.getFullYear()}-${pad(n.getMonth() + 1)}-${pad(n.getDate())}`;
-}
-
-// Calendar arithmetic on YYYY-MM-DD strings, so daylight saving can't shift a day.
-function addDays(date: string, days: number): string {
-  const d = new Date(`${date}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
-
-function mondayOf(date: string): string {
-  const d = new Date(`${date}T00:00:00Z`);
-  return addDays(date, -((d.getUTCDay() + 6) % 7));
-}
-
-function toMinutes(time: string): number {
-  const [h, m] = time.split(":").map(Number);
-  return h * 60 + m;
-}
-
-function formatMinutes(total: number): string {
-  return `${pad(Math.floor(total / 60) % 24)}:${pad(total % 60)}`;
-}
 
 const shortDate = (date: string) => `${date.slice(8, 10)}.${date.slice(5, 7)}`;
 
@@ -57,6 +34,8 @@ export default function Calendar() {
     studentId: number;
     name: string;
   } | null>(null);
+  const [dialog, setDialog] = useState<{ date: string; time: string } | null>(null);
+  const [menuLesson, setMenuLesson] = useState<CalendarLesson | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -110,6 +89,30 @@ export default function Calendar() {
     setReloadKey((k) => k + 1);
   }
 
+  // Right-click on an empty part of a day: work out the time from the click position.
+  function onDayContextMenu(e: MouseEvent<HTMLDivElement>, date: string) {
+    e.preventDefault();
+    const rect = e.currentTarget.getBoundingClientRect();
+    const minutes = startMin + (e.clientY - rect.top) / PX_PER_MINUTE;
+    const snapped = Math.min(
+      Math.max(Math.floor(minutes / 15) * 15, 0),
+      MINUTES_PER_DAY - 15
+    );
+    setDialog({ date, time: formatMinutes(snapped) });
+  }
+
+  function onLessonContextMenu(e: MouseEvent<HTMLButtonElement>, lesson: CalendarLesson) {
+    e.preventDefault();
+    e.stopPropagation();
+    setMenuLesson(lesson);
+  }
+
+  function handleCreated(date: string) {
+    setDialog(null);
+    setWeekStart(mondayOf(date));
+    setReloadKey((k) => k + 1);
+  }
+
   return (
     <main className="wide">
       <h1>LessonTrack</h1>
@@ -124,10 +127,16 @@ export default function Calendar() {
         <button type="button" onClick={() => setWeekStart(addDays(weekStart, 7))}>
           Next week
         </button>
+        <button type="button" onClick={() => setDialog({ date: todayLocal(), time: "09:00" })}>
+          Add lesson
+        </button>
         <h2 aria-live="polite">
           {days[0]} to {days[6]}
         </h2>
       </div>
+      <p className="cal-hint">
+        Right-click an empty slot to add a lesson, or right-click a lesson for options.
+      </p>
 
       {error && (
         <p role="alert" className="error">
@@ -162,6 +171,7 @@ export default function Calendar() {
               data-date={d}
               className={d === today ? "cal-day today" : "cal-day"}
               style={{ height: bodyHeight }}
+              onContextMenu={(e) => onDayContextMenu(e, d)}
             >
               {lessons
                 .filter((l) => l.date === d)
@@ -179,6 +189,7 @@ export default function Calendar() {
                       }}
                       aria-label={`${l.student_name}, ${l.date} ${l.start_time}`}
                       onClick={() => openLesson(l)}
+                      onContextMenu={(e) => onLessonContextMenu(e, l)}
                     >
                       <strong>{l.student_name}</strong>
                       <span>
@@ -204,6 +215,26 @@ export default function Calendar() {
           </div>
           <StudentDetail key={selected.studentId} studentId={selected.studentId} />
         </section>
+      )}
+
+      {dialog && (
+        <ScheduleDialog
+          initialDate={dialog.date}
+          initialTime={dialog.time}
+          onClose={() => setDialog(null)}
+          onCreated={handleCreated}
+        />
+      )}
+
+      {menuLesson && (
+        <LessonOptions
+          lesson={menuLesson}
+          onClose={() => setMenuLesson(null)}
+          onDeleted={() => {
+            setMenuLesson(null);
+            setReloadKey((k) => k + 1);
+          }}
+        />
       )}
     </main>
   );

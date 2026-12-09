@@ -19,3 +19,15 @@ export async function signUpViaApi(page: Page): Promise<string> {
   if (!res.ok()) throw new Error(`sign-up failed with status ${res.status()}`);
   return email;
 }
+
+// Click a week-navigation button and wait for that week's lessons to arrive.
+export async function goToWeek(
+  page: Page,
+  name: "Previous week" | "Next week" | "Today"
+) {
+  const loaded = page.waitForResponse(
+    (r) => r.url().includes("/api/lessons?") && r.ok()
+  );
+  await page.getByRole("button", { name }).click();
+  await loaded;
+}

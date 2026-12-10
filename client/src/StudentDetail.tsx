@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
+import { api } from "./api";
+import { ATTENDANCE_OPTIONS } from "./types";
+import type { Attendance, Lesson, Student } from "./types";
 
 type GoalStatus = "active" | "achieved" | "dropped";
-type Attendance = "attended" | "absent" | "late" | "cancelled";
 
 type Goal = {
   id: number;
@@ -11,108 +13,27 @@ type Goal = {
   status: GoalStatus;
 };
 
-type Lesson = {
-  id: number;
-  date: string;
-  planned_topic: string | null;
-  summary: string | null;
-  homework: string | null;
-  attendance: Attendance | null;
-};
-
-async function api<T>(path: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(`/api${path}`, {
-    headers: { "Content-Type": "application/json" },
-    ...options,
-  });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.error ?? "Request failed");
-  return body as T;
-}
-
-function LessonCard({
-  lesson,
-  onSaved,
-  onError,
-}: {
-  lesson: Lesson;
-  onSaved: () => void;
-  onError: (message: string) => void;
-}) {
-  const [attendance, setAttendance] = useState<string>(lesson.attendance ?? "");
-  const [summary, setSummary] = useState(lesson.summary ?? "");
-  const [homework, setHomework] = useState(lesson.homework ?? "");
-
-  async function save() {
-    try {
-      await api(`/lessons/${lesson.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({
-          attendance: attendance || null,
-          summary,
-          homework,
-        }),
-      });
-      onSaved();
-    } catch (e) {
-      onError((e as Error).message);
-    }
-  }
-
-  return (
-    <li className="card">
-      <strong>{lesson.date}</strong>
-      {lesson.planned_topic ? ` - ${lesson.planned_topic}` : ""}
-      <div className="stack">
-        <select
-          aria-label={`Attendance for ${lesson.date}`}
-          value={attendance}
-          onChange={(e) => setAttendance(e.target.value)}
-        >
-          <option value="">Attendance not marked</option>
-          <option value="attended">Attended</option>
-          <option value="absent">Absent</option>
-          <option value="late">Late</option>
-          <option value="cancelled">Cancelled</option>
-        </select>
-        <textarea
-          aria-label={`Summary for ${lesson.date}`}
-          placeholder="What happened in the lesson"
-          value={summary}
-          onChange={(e) => setSummary(e.target.value)}
-        />
-        <input
-          aria-label={`Homework for ${lesson.date}`}
-          placeholder="Homework"
-          value={homework}
-          onChange={(e) => setHomework(e.target.value)}
-        />
-        <button type="button" onClick={save}>
-          Save lesson
-        </button>
-      </div>
-    </li>
-  );
-}
+// A lesson from this student's point of view: "attendance" is theirs.
+type HistoryLesson = Lesson & { attendance: Attendance | null };
 
 export default function StudentDetail({ studentId }: { studentId: number }) {
+  const [student, setStudent] = useState<Student | null>(null);
   const [goals, setGoals] = useState<Goal[]>([]);
-  const [lessons, setLessons] = useState<Lesson[]>([]);
+  const [history, setHistory] = useState<HistoryLesson[]>([]);
   const [error, setError] = useState("");
-
   const [goalText, setGoalText] = useState("");
   const [goalDate, setGoalDate] = useState("");
-  const [lessonDate, setLessonDate] = useState("");
-  const [lessonTopic, setLessonTopic] = useState("");
 
   const load = useCallback(async () => {
     try {
-      const [g, l] = await Promise.all([
+      const [students, g, h] = await Promise.all([
+        api<Student[]>("/students"),
         api<Goal[]>(`/students/${studentId}/goals`),
-        api<Lesson[]>(`/students/${studentId}/lessons`),
+        api<HistoryLesson[]>(`/students/${studentId}/lessons`),
       ]);
+      setStudent(students.find((s) => s.id === studentId) ?? null);
       setGoals(g);
-      setLessons(l);
+      setHistory(h);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -154,24 +75,7 @@ export default function StudentDetail({ studentId }: { studentId: number }) {
     }
   }
 
-  async function addLesson(e: FormEvent) {
-    e.preventDefault();
-    try {
-      await api(`/students/${studentId}/lessons`, {
-        method: "POST",
-        body: JSON.stringify({
-          date: lessonDate,
-          planned_topic: lessonTopic || undefined,
-        }),
-      });
-      setLessonDate("");
-      setLessonTopic("");
-      setError("");
-      await load();
-    } catch (err) {
-      setError((err as Error).message);
-    }
-  }
+  const unmarked = history.filter((l) => l.attendance === null).length;
 
   return (
     <section>
@@ -180,6 +84,23 @@ export default function StudentDetail({ studentId }: { studentId: number }) {
           {error}
         </p>
       )}
+
+      {student && (
+        <div>
+          {student.level && <p>Level: {student.level}</p>}
+          {student.notes && <p>Notes: {student.notes}</p>}
+        </div>
+      )}
+
+      <h3>Attendance</h3>
+      <p className="att-counts">
+        {ATTENDANCE_OPTIONS.map((o) => (
+          <span key={o.value}>
+            {o.label}: {history.filter((l) => l.attendance === o.value).length}
+          </span>
+        ))}
+        <span>Not marked: {unmarked}</span>
+      </p>
 
       <h3>Goals</h3>
       <form onSubmit={addGoal}>
@@ -218,33 +139,28 @@ export default function StudentDetail({ studentId }: { studentId: number }) {
         </ul>
       )}
 
-      <h3>Lessons</h3>
-      <form onSubmit={addLesson}>
-        <input
-          type="date"
-          aria-label="Lesson date"
-          value={lessonDate}
-          onChange={(e) => setLessonDate(e.target.value)}
-        />
-        <input
-          placeholder="Planned topic"
-          value={lessonTopic}
-          onChange={(e) => setLessonTopic(e.target.value)}
-        />
-        <button type="submit">Add lesson</button>
-      </form>
-      {lessons.length === 0 ? (
+      <h3>Lesson history</h3>
+      {history.length === 0 ? (
         <p>No lessons yet.</p>
       ) : (
         <ul className="plain">
-          {lessons.map((l) => (
-            <LessonCard
-              key={`${l.id}-${l.attendance}-${l.summary}-${l.homework}`}
-              lesson={l}
-              onSaved={load}
-              onError={setError}
-            />
-          ))}
+          {history.map((l) => {
+            const others = l.students.filter((s) => s.id !== studentId);
+            return (
+              <li key={l.id} className="card">
+                <strong>
+                  {l.date} {l.start_time}
+                </strong>
+                {l.planned_topic ? ` - ${l.planned_topic}` : ""}
+                <div>Attendance: {l.attendance ?? "not marked"}</div>
+                {others.length > 0 && (
+                  <div>With: {others.map((s) => s.name).join(", ")}</div>
+                )}
+                {l.summary && <div>What happened: {l.summary}</div>}
+                {l.homework && <div>Homework: {l.homework}</div>}
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>

@@ -1,73 +1,65 @@
 import { test, expect } from "@playwright/test";
-import type { Page } from "@playwright/test";
-import { signUpViaApi } from "./helpers";
+import { signUpViaApi, goToWeek } from "./helpers";
+import { createStudent, createLesson, markAttendance } from "./api";
 import { addDays, mondayOfThisWeek } from "./dates";
 
 test.beforeEach(async ({ page }) => {
   await signUpViaApi(page);
 });
 
-async function createStudent(page: Page, name: string): Promise<number> {
-  const res = await page.request.post("/api/students", {
-    data: { name, level: "B2" },
-  });
-  expect(res.ok()).toBeTruthy();
-  return (await res.json()).id;
-}
-
-async function createLesson(page: Page, studentId: number, data: object) {
-  const res = await page.request.post(`/api/students/${studentId}/lessons`, {
-    data,
-  });
-  expect(res.ok()).toBeTruthy();
-}
-
-// Click a week-navigation button and wait for that week's lessons to arrive.
-async function goToWeek(
-  page: Page,
-  name: "Previous week" | "Next week" | "Today"
-) {
-  const loaded = page.waitForResponse(
-    (r) => r.url().includes("/api/lessons?") && r.ok()
-  );
-  await page.getByRole("button", { name }).click();
-  await loaded;
-}
-
-test("shows lessons in the right day column, with attendance", async ({ page }) => {
+test("shows lessons in the right day column, with attendance and group names", async ({
+  page,
+}) => {
   const monday = mondayOfThisWeek();
   const wednesday = addDays(monday, 2);
-  const id = await createStudent(page, "Calendar Student A");
-  await createLesson(page, id, {
+  const a = await createStudent(page, "Calendar Student A");
+  const b = await createStudent(page, "Calendar Student B");
+  const solo = await createLesson(page, [a], {
     date: monday,
     start_time: "10:00",
-    duration_minutes: 60,
     planned_topic: "Conditionals",
-    attendance: "attended",
   });
-  await createLesson(page, id, { date: wednesday, start_time: "15:30" });
+  await markAttendance(page, solo.id, a, "attended");
+  await createLesson(page, [a, b], { date: wednesday, start_time: "15:30" });
 
   await page.goto("/");
 
-  const mondayLesson = page
+  const soloBlock = page
     .locator(`[data-date="${monday}"]`)
     .getByRole("button", { name: `Calendar Student A, ${monday} 10:00` });
-  await expect(mondayLesson).toBeVisible();
-  await expect(mondayLesson).toContainText("attended");
+  await expect(soloBlock).toBeVisible();
+  await expect(soloBlock).toContainText("attended");
+  await expect(soloBlock).toContainText("Conditionals");
 
+  const groupBlock = page
+    .locator(`[data-date="${wednesday}"]`)
+    .getByRole("button", {
+      name: `Calendar Student A & Calendar Student B, ${wednesday} 15:30`,
+    });
+  await expect(groupBlock).toBeVisible();
+  await expect(groupBlock).toContainText("Calendar Student B");
+});
+
+test("summarises mixed attendance in a group lesson", async ({ page }) => {
+  const monday = mondayOfThisWeek();
+  const a = await createStudent(page, "Mixed Student A");
+  const b = await createStudent(page, "Mixed Student B");
+  const lesson = await createLesson(page, [a, b], { date: monday, start_time: "12:00" });
+  await markAttendance(page, lesson.id, a, "attended");
+  await markAttendance(page, lesson.id, b, "absent");
+
+  await page.goto("/");
   await expect(
-    page
-      .locator(`[data-date="${wednesday}"]`)
-      .getByRole("button", { name: `Calendar Student A, ${wednesday} 15:30` })
-  ).toBeVisible();
+    page.getByRole("button", { name: `Mixed Student A & Mixed Student B, ${monday} 12:00` })
+  ).toContainText("1 attended, 1 absent");
 });
 
 test("moves between weeks and back to today", async ({ page }) => {
   const monday = mondayOfThisWeek();
   const nextMonday = addDays(monday, 7);
   const id = await createStudent(page, "Week Student");
-  await createLesson(page, id, { date: monday, start_time: "09:00" });
-  await createLesson(page, id, { date: nextMonday, start_time: "11:00" });
+  await createLesson(page, [id], { date: monday, start_time: "09:00" });
+  await createLesson(page, [id], { date: nextMonday, start_time: "11:00" });
 
   await page.goto("/");
   const thisWeek = page.getByRole("button", { name: `Week Student, ${monday} 09:00` });
@@ -93,11 +85,7 @@ test("shows a repeating lesson once a week, and stops when the series ends", asy
 }) => {
   const monday = mondayOfThisWeek();
   const id = await createStudent(page, "Series Student");
-  await createLesson(page, id, {
-    date: monday,
-    start_time: "18:00",
-    repeat_weeks: 2,
-  });
+  await createLesson(page, [id], { date: monday, start_time: "18:00", repeat_weeks: 2 });
 
   await page.goto("/");
   const lessons = page.getByRole("button", { name: /^Series Student, / });
@@ -116,23 +104,22 @@ test("shows a repeating lesson once a week, and stops when the series ends", asy
   await expect(lessons).toHaveCount(0);
 });
 
-test("clicking a lesson opens the student's profile", async ({ page }) => {
+test("clicking a lesson opens its details with attendance buttons", async ({ page }) => {
   const monday = mondayOfThisWeek();
   const id = await createStudent(page, "Profile Student");
-  await page.request.post(`/api/students/${id}/goals`, {
-    data: { text: "Pass the IELTS exam" },
-  });
-  await createLesson(page, id, {
+  await createLesson(page, [id], {
     date: monday,
     start_time: "12:00",
     planned_topic: "Conditionals",
   });
 
   await page.goto("/");
-  await page
-    .getByRole("button", { name: `Profile Student, ${monday} 12:00` })
-    .click();
+  await page.getByRole("button", { name: `Profile Student, ${monday} 12:00` }).click();
 
-  await expect(page.getByRole("heading", { name: "Profile Student" })).toBeVisible();
-  await expect(page.getByText("Pass the IELTS exam")).toBeVisible();
+  const panel = page.getByRole("region", { name: "Lesson details" });
+  await expect(panel.getByRole("heading", { name: "Profile Student" })).toBeVisible();
+  await expect(
+    panel.getByRole("group", { name: "Attendance for Profile Student" })
+  ).toBeVisible();
+  await expect(panel.getByLabel("Planned topic")).toHaveValue("Conditionals");
 });

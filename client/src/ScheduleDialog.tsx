@@ -2,14 +2,21 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { api } from "./api";
 import { addDays } from "./dates";
-
-type StudentOption = { id: number; name: string; level: string | null };
+import type { Student } from "./types";
 
 type Props = {
   initialDate: string;
   initialTime: string;
   onClose: () => void;
   onCreated: (date: string) => void;
+};
+
+type NewRow = {
+  key: number;
+  name: string;
+  level: string;
+  notes: string;
+  createdId: number | null;
 };
 
 const DURATIONS = [30, 45, 60, 90, 120];
@@ -30,13 +37,9 @@ export default function ScheduleDialog({
   onClose,
   onCreated,
 }: Props) {
-  const [students, setStudents] = useState<StudentOption[]>([]);
-  const [mode, setMode] = useState<"existing" | "new">("existing");
-  const [studentId, setStudentId] = useState("");
-  const [name, setName] = useState("");
-  const [level, setLevel] = useState("");
-  const [notes, setNotes] = useState("");
-  const [createdStudentId, setCreatedStudentId] = useState<number | null>(null);
+  const [students, setStudents] = useState<Student[]>([]);
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [newRows, setNewRows] = useState<NewRow[]>([]);
   const [date, setDate] = useState(initialDate);
   const [time, setTime] = useState(initialTime);
   const [duration, setDuration] = useState(60);
@@ -45,7 +48,29 @@ export default function ScheduleDialog({
   const [totalLessons, setTotalLessons] = useState(10);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const nextKey = useRef(1);
   const ref = useRef<HTMLDivElement>(null);
+
+  function addRow() {
+    setNewRows((rows) => [
+      ...rows,
+      { key: nextKey.current++, name: "", level: "", notes: "", createdId: null },
+    ]);
+  }
+
+  function updateRow(key: number, patch: Partial<NewRow>) {
+    setNewRows((rows) => rows.map((r) => (r.key === key ? { ...r, ...patch } : r)));
+  }
+
+  function removeRow(key: number) {
+    setNewRows((rows) => rows.filter((r) => r.key !== key));
+  }
+
+  function toggle(id: number) {
+    setSelectedIds((ids) =>
+      ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]
+    );
+  }
 
   useEffect(() => {
     ref.current?.focus();
@@ -53,11 +78,11 @@ export default function ScheduleDialog({
 
   useEffect(() => {
     let cancelled = false;
-    api<StudentOption[]>("/students")
+    api<Student[]>("/students")
       .then((list) => {
         if (cancelled) return;
         setStudents(list);
-        if (list.length === 0) setMode("new");
+        if (list.length === 0) addRow();
       })
       .catch((e: Error) => {
         if (!cancelled) setError(e.message);
@@ -81,32 +106,40 @@ export default function ScheduleDialog({
     setSaving(true);
     setError("");
     try {
-      let id: number;
-      if (mode === "existing") {
-        if (!studentId) throw new Error("Choose a student");
-        id = Number(studentId);
-      } else if (createdStudentId !== null) {
-        id = createdStudentId;
-      } else {
-        const student = await api<{ id: number }>("/students", {
-          method: "POST",
-          body: JSON.stringify({
-            name,
-            level: level || undefined,
-            notes: notes || undefined,
-          }),
-        });
-        id = student.id;
-        setCreatedStudentId(student.id);
+      if (selectedIds.length + newRows.length === 0) {
+        throw new Error("Choose at least one student");
       }
-
-      if (repeat && (!Number.isInteger(totalLessons) || totalLessons < 2 || totalLessons > 53)) {
+      if (
+        repeat &&
+        (!Number.isInteger(totalLessons) || totalLessons < 2 || totalLessons > 53)
+      ) {
         throw new Error("Total lessons must be a whole number from 2 to 53");
       }
 
-      await api(`/students/${id}/lessons`, {
+      // New students are saved first. Each one that succeeds is remembered,
+      // so retrying after a failed lesson never creates a duplicate.
+      const rows = [...newRows];
+      const ids = [...selectedIds];
+      for (let i = 0; i < rows.length; i++) {
+        if (rows[i].createdId === null) {
+          const created = await api<{ id: number }>("/students", {
+            method: "POST",
+            body: JSON.stringify({
+              name: rows[i].name,
+              level: rows[i].level || undefined,
+              notes: rows[i].notes || undefined,
+            }),
+          });
+          rows[i] = { ...rows[i], createdId: created.id };
+          setNewRows([...rows]);
+        }
+        ids.push(rows[i].createdId as number);
+      }
+
+      await api("/lessons", {
         method: "POST",
         body: JSON.stringify({
+          student_ids: ids,
           date,
           start_time: time,
           duration_minutes: duration,
@@ -122,7 +155,6 @@ export default function ScheduleDialog({
     }
   }
 
-  const locked = createdStudentId !== null;
   const last = repeat ? lastLessonDate(date, totalLessons) : null;
 
   return (
@@ -137,79 +169,70 @@ export default function ScheduleDialog({
       >
         <h2 id="schedule-title">Add lesson</h2>
         <form onSubmit={submit} className="stack">
-          <fieldset>
-            <legend>Student</legend>
-            <label>
-              <input
-                type="radio"
-                name="student-mode"
-                checked={mode === "existing"}
-                disabled={locked}
-                onChange={() => setMode("existing")}
-              />{" "}
-              Existing student
-            </label>
-            <label>
-              <input
-                type="radio"
-                name="student-mode"
-                checked={mode === "new"}
-                disabled={locked}
-                onChange={() => setMode("new")}
-              />{" "}
-              New student
-            </label>
+          <fieldset className="students-field">
+            <legend>Students</legend>
+            {students.length === 0 && (
+              <p className="hint">No students yet. Add one below.</p>
+            )}
+            {students.map((s) => (
+              <label key={s.id}>
+                <input
+                  type="checkbox"
+                  checked={selectedIds.includes(s.id)}
+                  onChange={() => toggle(s.id)}
+                />{" "}
+                {s.name}
+                {s.level ? ` (${s.level})` : ""}
+              </label>
+            ))}
           </fieldset>
 
-          {mode === "existing" ? (
-            <>
-              <label htmlFor="sched-student">Choose student</label>
-              <select
-                id="sched-student"
-                value={studentId}
-                onChange={(e) => setStudentId(e.target.value)}
-              >
-                <option value="">Select a student</option>
-                {students.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                    {s.level ? ` (${s.level})` : ""}
-                  </option>
-                ))}
-              </select>
-            </>
-          ) : (
-            <>
-              <label htmlFor="sched-name">Student name</label>
-              <input
-                id="sched-name"
-                value={name}
-                disabled={locked}
-                onChange={(e) => setName(e.target.value)}
-              />
-              <label htmlFor="sched-level">Level</label>
-              <input
-                id="sched-level"
-                placeholder="e.g. B2"
-                value={level}
-                disabled={locked}
-                onChange={(e) => setLevel(e.target.value)}
-              />
-              <label htmlFor="sched-notes">Notes</label>
-              <textarea
-                id="sched-notes"
-                placeholder="Goals, interests, anything worth remembering"
-                value={notes}
-                disabled={locked}
-                onChange={(e) => setNotes(e.target.value)}
-              />
-              {locked && (
-                <p className="hint">
-                  Student saved. Fix the problem below and try again.
-                </p>
-              )}
-            </>
-          )}
+          {newRows.map((row, i) => {
+            const n = i + 1;
+            const locked = row.createdId !== null;
+            return (
+              <fieldset key={row.key} className="new-student">
+                <legend>New student {n}</legend>
+                <label htmlFor={`ns-name-${row.key}`}>New student {n} name</label>
+                <input
+                  id={`ns-name-${row.key}`}
+                  value={row.name}
+                  disabled={locked}
+                  onChange={(e) => updateRow(row.key, { name: e.target.value })}
+                />
+                <label htmlFor={`ns-level-${row.key}`}>New student {n} level</label>
+                <input
+                  id={`ns-level-${row.key}`}
+                  placeholder="e.g. B2"
+                  value={row.level}
+                  disabled={locked}
+                  onChange={(e) => updateRow(row.key, { level: e.target.value })}
+                />
+                <label htmlFor={`ns-notes-${row.key}`}>New student {n} notes</label>
+                <textarea
+                  id={`ns-notes-${row.key}`}
+                  placeholder="Goals, interests, anything worth remembering"
+                  value={row.notes}
+                  disabled={locked}
+                  onChange={(e) => updateRow(row.key, { notes: e.target.value })}
+                />
+                {locked ? (
+                  <p className="hint">Student saved.</p>
+                ) : (
+                  <button
+                    type="button"
+                    aria-label={`Remove new student ${n}`}
+                    onClick={() => removeRow(row.key)}
+                  >
+                    Remove
+                  </button>
+                )}
+              </fieldset>
+            );
+          })}
+          <button type="button" onClick={addRow}>
+            Add a new student
+          </button>
 
           <label htmlFor="sched-date">Date</label>
           <input

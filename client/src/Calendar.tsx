@@ -1,23 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import type { MouseEvent } from "react";
-import StudentDetail from "./StudentDetail";
+import LessonPanel from "./LessonPanel";
 import ScheduleDialog from "./ScheduleDialog";
-import LessonOptions from "./LessonOptions";
 import { addDays, formatMinutes, mondayOf, todayLocal, toMinutes } from "./dates";
-
-type Attendance = "attended" | "absent" | "late" | "cancelled";
-
-type CalendarLesson = {
-  id: number;
-  student_id: number;
-  student_name: string;
-  date: string;
-  start_time: string;
-  duration_minutes: number;
-  series_id: number | null;
-  planned_topic: string | null;
-  attendance: Attendance | null;
-};
+import { lessonNames, summarizeAttendance } from "./types";
+import type { Lesson } from "./types";
 
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const PX_PER_MINUTE = 1;
@@ -27,15 +14,11 @@ const shortDate = (date: string) => `${date.slice(8, 10)}.${date.slice(5, 7)}`;
 
 export default function Calendar() {
   const [weekStart, setWeekStart] = useState(() => mondayOf(todayLocal()));
-  const [lessons, setLessons] = useState<CalendarLesson[]>([]);
+  const [lessons, setLessons] = useState<Lesson[]>([]);
   const [error, setError] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
-  const [selected, setSelected] = useState<{
-    studentId: number;
-    name: string;
-  } | null>(null);
+  const [openLessonId, setOpenLessonId] = useState<number | null>(null);
   const [dialog, setDialog] = useState<{ date: string; time: string } | null>(null);
-  const [menuLesson, setMenuLesson] = useState<CalendarLesson | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -44,7 +27,7 @@ export default function Calendar() {
       .then(async (res) => {
         const body = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(body.error ?? "Could not load lessons");
-        return body as CalendarLesson[];
+        return body as Lesson[];
       })
       .then((data) => {
         if (!cancelled) {
@@ -79,16 +62,6 @@ export default function Calendar() {
   for (let m = startMin; m < endMin; m += 60) hours.push(m);
   const bodyHeight = (endMin - startMin) * PX_PER_MINUTE;
 
-  function openLesson(lesson: CalendarLesson) {
-    setSelected({ studentId: lesson.student_id, name: lesson.student_name });
-    setReloadKey((k) => k + 1);
-  }
-
-  function closePanel() {
-    setSelected(null);
-    setReloadKey((k) => k + 1);
-  }
-
   // Right-click on an empty part of a day: work out the time from the click position.
   function onDayContextMenu(e: MouseEvent<HTMLDivElement>, date: string) {
     e.preventDefault();
@@ -99,12 +72,6 @@ export default function Calendar() {
       MINUTES_PER_DAY - 15
     );
     setDialog({ date, time: formatMinutes(snapped) });
-  }
-
-  function onLessonContextMenu(e: MouseEvent<HTMLButtonElement>, lesson: CalendarLesson) {
-    e.preventDefault();
-    e.stopPropagation();
-    setMenuLesson(lesson);
   }
 
   function handleCreated(date: string) {
@@ -135,7 +102,8 @@ export default function Calendar() {
         </h2>
       </div>
       <p className="cal-hint">
-        Right-click an empty slot to add a lesson, or right-click a lesson for options.
+        Right-click an empty slot to add a lesson. Click a lesson to mark attendance and
+        write down what happened.
       </p>
 
       {error && (
@@ -178,25 +146,31 @@ export default function Calendar() {
                 .map((l) => {
                   const s = toMinutes(l.start_time);
                   const visibleMinutes = Math.min(l.duration_minutes, endMin - s);
+                  const att = summarizeAttendance(l.students);
+                  const selected = l.id === openLessonId ? " selected" : "";
                   return (
                     <button
                       key={l.id}
                       type="button"
-                      className={`cal-lesson att-${l.attendance ?? "none"}`}
+                      className={`cal-lesson att-${att.kind}${selected}`}
                       style={{
                         top: (s - startMin) * PX_PER_MINUTE,
                         height: Math.max(24, visibleMinutes * PX_PER_MINUTE),
                       }}
-                      aria-label={`${l.student_name}, ${l.date} ${l.start_time}`}
-                      onClick={() => openLesson(l)}
-                      onContextMenu={(e) => onLessonContextMenu(e, l)}
+                      aria-label={`${lessonNames(l.students)}, ${l.date} ${l.start_time}`}
+                      onClick={() => setOpenLessonId(l.id)}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setOpenLessonId(l.id);
+                      }}
                     >
-                      <strong>{l.student_name}</strong>
+                      <strong>{l.students.map((st) => st.name).join(", ")}</strong>
                       <span>
                         {l.start_time}-{formatMinutes(s + l.duration_minutes)}
                       </span>
                       {l.planned_topic && <span>{l.planned_topic}</span>}
-                      {l.attendance && <span>{l.attendance}</span>}
+                      {att.text && <span>{att.text}</span>}
                     </button>
                   );
                 })}
@@ -205,16 +179,20 @@ export default function Calendar() {
         </div>
       </div>
 
-      {selected && (
-        <section className="profile-panel">
-          <div className="panel-head">
-            <h2>{selected.name}</h2>
-            <button type="button" onClick={closePanel}>
-              Close
-            </button>
-          </div>
-          <StudentDetail key={selected.studentId} studentId={selected.studentId} />
-        </section>
+      {openLessonId !== null && (
+        <LessonPanel
+          key={openLessonId}
+          lessonId={openLessonId}
+          onChanged={(movedToDate) => {
+            if (movedToDate) setWeekStart(mondayOf(movedToDate));
+            setReloadKey((k) => k + 1);
+          }}
+          onDeleted={() => {
+            setOpenLessonId(null);
+            setReloadKey((k) => k + 1);
+          }}
+          onClose={() => setOpenLessonId(null)}
+        />
       )}
 
       {dialog && (
@@ -223,17 +201,6 @@ export default function Calendar() {
           initialTime={dialog.time}
           onClose={() => setDialog(null)}
           onCreated={handleCreated}
-        />
-      )}
-
-      {menuLesson && (
-        <LessonOptions
-          lesson={menuLesson}
-          onClose={() => setMenuLesson(null)}
-          onDeleted={() => {
-            setMenuLesson(null);
-            setReloadKey((k) => k + 1);
-          }}
         />
       )}
     </main>

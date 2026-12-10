@@ -245,3 +245,72 @@ main.wide {
   font-size: 0.85rem;
   margin: 0.25rem 0;
 }
+.lesson-panel {
+  max-width: 640px;
+  margin-top: 1.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid #ccc;
+}
+.att-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  padding: 0.25rem 0;
+}
+.att-buttons {
+  display: flex;
+  gap: 0.25rem;
+  flex-wrap: wrap;
+}
+.att-btn {
+  padding: 0.3rem 0.6rem;
+  font-size: 0.9rem;
+  background: #fff;
+  border: 1px solid #bbb;
+  border-radius: 4px;
+}
+.att-btn.on {
+  font-weight: bold;
+}
+.att-btn.on.att-attended {
+  background: #e3f4e6;
+  border-color: #6fba7e;
+}
+.att-btn.on.att-absent {
+  background: #fde7e7;
+  border-color: #e08a8a;
+}
+.att-btn.on.att-late {
+  background: #fff3d6;
+  border-color: #e0b04a;
+}
+.att-btn.on.att-cancelled {
+  background: #eee;
+  border-color: #aaa;
+}
+.cal-lesson.att-mixed {
+  background: #fff8e1;
+  border-color: #e0b04a;
+}
+.cal-lesson.selected {
+  outline: 2px solid #0b57d0;
+}
+.dialog fieldset.students-field,
+.dialog fieldset.new-student,
+.students-field,
+.new-student {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  gap: 0.35rem;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  padding: 0.5rem 0.75rem;
+}
+.att-counts {
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
